@@ -10,7 +10,7 @@
   *
   * Copyright (c) 2023 STMicroelectronics.
   * All rights reserved.
-  *
+
   * This software is licensed under terms that can be found in the LICENSE file
   * in the root directory of this software component.
   * If no LICENSE file comes with this software, it is provided AS-IS.
@@ -49,6 +49,7 @@ volatile uint8_t ToF_EventDetected = 0;
 /* Private function prototypes -----------------------------------------------*/
 static void MX_53L7A1_SimpleRanging_Init(void);
 static void MX_53L7A1_SimpleRanging_Process(void);
+static void send_to_PC(RANGING_SENSOR_Result_t *Result);
 static void print_result(RANGING_SENSOR_Result_t *Result);
 static void toggle_resolution(void);
 static void toggle_signal_and_ambient(void);
@@ -132,11 +133,11 @@ static void MX_53L7A1_SimpleRanging_Process(void)
   VL53L7A1_RANGING_SENSOR_ReadID(VL53L7A1_DEV_CENTER, &Id);
   VL53L7A1_RANGING_SENSOR_GetCapabilities(VL53L7A1_DEV_CENTER, &Cap);
 
-  Profile.RangingProfile = RS_PROFILE_4x4_CONTINUOUS;
+  Profile.RangingProfile = RS_PROFILE_8x8_CONTINUOUS;
   Profile.TimingBudget = TIMING_BUDGET;
   Profile.Frequency = RANGING_FREQUENCY; /* Ranging frequency Hz (shall be consistent with TimingBudget value) */
-  Profile.EnableAmbient = 0; /* Enable: 1, Disable: 0 */
-  Profile.EnableSignal = 0; /* Enable: 1, Disable: 0 */
+  Profile.EnableAmbient = 1; /* Enable: 1, Disable: 0 */
+  Profile.EnableSignal = 1; /* Enable: 1, Disable: 0 */
 
   /* set the profile if different from default one */
   VL53L7A1_RANGING_SENSOR_ConfigProfile(VL53L7A1_DEV_CENTER, &Profile);
@@ -156,7 +157,8 @@ static void MX_53L7A1_SimpleRanging_Process(void)
 
     if (status == BSP_ERROR_NONE)
     {
-      print_result(&Result);
+      //print_result(&Result);
+    	send_to_PC(&Result);
     }
 
     if (com_has_data())
@@ -167,7 +169,55 @@ static void MX_53L7A1_SimpleRanging_Process(void)
     HAL_Delay(POLLING_PERIOD);
   }
 }
+static void send_to_PC(RANGING_SENSOR_Result_t *Result)
+{
+  int8_t i;
+  int8_t j;
+  int8_t k;
+  int8_t l;
+  uint8_t zones_per_line;
 
+  zones_per_line = ((Profile.RangingProfile == RS_PROFILE_8x8_AUTONOMOUS) ||
+                    (Profile.RangingProfile == RS_PROFILE_8x8_CONTINUOUS)) ? 8 : 4;
+
+
+
+  for (j = 0; j < Result->NumberOfZones; j += zones_per_line)
+  {
+
+    for (l = 0; l < RANGING_SENSOR_NB_TARGET_PER_ZONE; l++)
+    {
+      /* Print distance and status */
+      for (k = (zones_per_line - 1); k >= 0; k--)
+      {
+
+    	  if (Result->ZoneResult[j + k].NumberOfTargets > 0)
+    	  {
+    		  printf("%5ld,%5ld,%5ld,%5ld,%5ld",(long)j,(long)l,(long)k,
+    				  (long)Result->ZoneResult[j + k].Distance[l],
+					  (long)Result->ZoneResult[j + k].Status[l]);
+
+    		  if (Profile.EnableSignal != 0)
+    			  printf(",%5ld",(long)Result->ZoneResult[j + k].Signal[l]);
+    		  else
+    			  printf(",%5ld",(long)-1);
+
+    		  if (Profile.EnableAmbient != 0)
+    			  printf(",%5ld",(long)Result->ZoneResult[j + k].Ambient[l]);
+    		  else
+    			  printf(",%5ld",(long)-1);
+    	  }
+    	  else
+    	  {
+    		  printf("%5ld,%5ld,%5ld,%5ld,%5ld,%5ld,%5ld",(long)j,(long)l,(long)k,
+    				  (long)-1,(long)-1, (long)-1,(long)-1);
+    	  }
+    	  printf("\n");
+      }
+    }
+  }
+
+}
 static void print_result(RANGING_SENSOR_Result_t *Result)
 {
   int8_t i;
